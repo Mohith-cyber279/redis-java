@@ -6,8 +6,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Main {
+    static ConcurrentHashMap<String, String> store =
+    new ConcurrentHashMap<>();
 
     public static void main(String[] args) {
 
@@ -71,7 +74,37 @@ public class Main {
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
 
-                } else {
+                } 
+                else if (command.equalsIgnoreCase("SET")) {
+                    if (parts.size() != 3) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+                    String key = parts.get(1);
+                    String value = parts.get(2);
+
+                    store.put(key, value);
+                    output.write("+OK\r\n".getBytes());
+                }
+                else if (command.equalsIgnoreCase("GET")) {
+                    if (parts.size() != 2) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+                    String key = parts.get(1);
+                    String value = store.get(key);
+
+                    if (value == null) {
+                        output.write("$-1\r\n".getBytes());
+                    } else {
+                        int length = value.getBytes(StandardCharsets.UTF_8).length;
+                        String response = "$" + length + "\r\n"
+                                          + value + "\r\n";
+                        output.write(response.getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+
+                else {
                     output.write("-ERR invalid command\r\n"
                                  .getBytes(StandardCharsets.UTF_8));
                 }
