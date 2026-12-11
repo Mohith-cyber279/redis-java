@@ -6,24 +6,26 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class Main {
 
-    static ConcurrentHashMap<String, Entry> store =
-        new ConcurrentHashMap<>();
-
     static class Entry {
-        final String value;
-        final long expiryTime;
+        Object value;
+        long expiryTime;
 
-        Entry(String value, long expiryTime) {
+        Entry(Object value, long expiryTime) {
             this.value = value;
             this.expiryTime = expiryTime;
         }
     }
 
+    static ConcurrentHashMap<String, Entry> store =
+        new ConcurrentHashMap<>();
+
     public static void main(String[] args) {
+
         ServerSocket serverSocket = null;
 
         try {
@@ -33,7 +35,10 @@ public class Main {
             while (true) {
                 Socket clientSocket = serverSocket.accept();
 
-                Thread t = new Thread(() -> handleClient(clientSocket));
+                Thread t = new Thread(
+                    () -> handleClient(clientSocket)
+                );
+
                 t.start();
             }
 
@@ -52,15 +57,22 @@ public class Main {
     }
 
     public static void handleClient(Socket clientSocket) {
+
         try {
             InputStream input = clientSocket.getInputStream();
             OutputStream output = clientSocket.getOutputStream();
 
             while (true) {
+
                 ArrayList<String> parts = parseRESP(input);
 
-                if (parts == null) break;
-                if (parts.isEmpty()) continue;
+                if (parts == null) {
+                    break;
+                }
+
+                if (parts.isEmpty()) {
+                    continue;
+                }
 
                 String command = parts.get(0);
 
@@ -68,9 +80,10 @@ public class Main {
                 if (command.equalsIgnoreCase("PING")) {
 
                     output.write("+PONG\r\n".getBytes());
+                }
 
                 // ECHO
-                } else if (command.equalsIgnoreCase("ECHO")) {
+                else if (command.equalsIgnoreCase("ECHO")) {
 
                     if (parts.size() != 2) {
                         output.write("-ERR wrong number of arguments\r\n".getBytes());
@@ -78,14 +91,19 @@ public class Main {
                     }
 
                     String message = parts.get(1);
-                    int length = message.getBytes(StandardCharsets.UTF_8).length;
 
-                    String response = "$" + length + "\r\n" + message + "\r\n";
+                    int length = message.getBytes(
+                        StandardCharsets.UTF_8
+                    ).length;
+
+                    String response =
+                        "$" + length + "\r\n" + message + "\r\n";
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
+                }
 
                 // SET
-                } else if (command.equalsIgnoreCase("SET")) {
+                else if (command.equalsIgnoreCase("SET")) {
 
                     if (parts.size() != 3 && parts.size() != 5) {
                         output.write("-ERR wrong number of arguments\r\n".getBytes());
@@ -94,6 +112,7 @@ public class Main {
 
                     String key = parts.get(1);
                     String value = parts.get(2);
+
                     long expiryTime = -1;
 
                     if (parts.size() == 5) {
@@ -122,10 +141,12 @@ public class Main {
                     }
 
                     store.put(key, new Entry(value, expiryTime));
+
                     output.write("+OK\r\n".getBytes());
+                }
 
                 // GET
-                } else if (command.equalsIgnoreCase("GET")) {
+                else if (command.equalsIgnoreCase("GET")) {
 
                     if (parts.size() != 2) {
                         output.write("-ERR wrong number of arguments\r\n".getBytes());
@@ -136,26 +157,92 @@ public class Main {
                     Entry entry = store.get(key);
 
                     if (entry == null) {
-
                         output.write("$-1\r\n".getBytes());
-
-                    } else if (entry.expiryTime != -1 &&
-                               System.currentTimeMillis() >= entry.expiryTime) {
-
-                        store.remove(key, entry);
-                        output.write("$-1\r\n".getBytes());
-
-                    } else {
-
-                        String value = entry.value;
-                        int length = value.getBytes(StandardCharsets.UTF_8).length;
-
-                        String response = "$" + length + "\r\n" + value + "\r\n";
-
-                        output.write(response.getBytes(StandardCharsets.UTF_8));
+                        continue;
                     }
 
-                } else {
+                    if (entry.expiryTime != -1 &&
+                        System.currentTimeMillis() >= entry.expiryTime) {
+
+                        store.remove(key, entry);
+
+                        output.write("$-1\r\n".getBytes());
+                        continue;
+                    }
+
+                    if (!(entry.value instanceof String)) {
+                        output.write("-WRONGTYPE Operation against a key holding the wrong kind of value\r\n".getBytes());
+                        continue;
+                    }
+
+                    String value = (String) entry.value;
+
+                    int length = value.getBytes(
+                        StandardCharsets.UTF_8
+                    ).length;
+
+                    String response =
+                        "$" + length + "\r\n" + value + "\r\n";
+
+                    output.write(response.getBytes(StandardCharsets.UTF_8));
+                }
+
+                // LPUSH AND RPUSH
+                else if (command.equalsIgnoreCase("LPUSH") ||
+                         command.equalsIgnoreCase("RPUSH")) {
+
+                    if (parts.size() < 3) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+
+                    String key = parts.get(1);
+                    String[] response = new String[1];
+
+                    store.compute(key, (k, entry) -> {
+
+                        if (entry == null ||
+                            (entry.expiryTime != -1 &&
+                             System.currentTimeMillis() >= entry.expiryTime)) {
+
+                            entry = new Entry(new ArrayDeque<String>(), -1);
+                        }
+
+                        if (!(entry.value instanceof ArrayDeque)) {
+
+                            response[0] = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+
+                            return entry;
+                        }
+
+                        ArrayDeque<String> list =
+                            (ArrayDeque<String>) entry.value;
+
+                        int i = 2;
+
+                        while (i < parts.size()) {
+
+                            String x = parts.get(i);
+
+                            if (command.equalsIgnoreCase("LPUSH")) {
+                                list.addFirst(x);
+                            } else {
+                                list.addLast(x);
+                            }
+
+                            i++;
+                        }
+
+                        response[0] = ":" + list.size() + "\r\n";
+
+                        return entry;
+                    });
+
+                    output.write(response[0].getBytes(StandardCharsets.UTF_8));
+                }
+
+                // UNKNOWN COMMAND
+                else {
                     output.write("-ERR unknown command\r\n".getBytes());
                 }
             }
@@ -172,13 +259,15 @@ public class Main {
         }
     }
 
-    // RESP Parser
+    // RESP PARSER
     public static ArrayList<String> parseRESP(InputStream input)
-            throws IOException {
+        throws IOException {
 
         String header = readLine(input);
 
-        if (header == null) return null;
+        if (header == null) {
+            return null;
+        }
 
         if (!header.startsWith("*")) {
             throw new IOException("Invalid array header");
@@ -216,9 +305,9 @@ public class Main {
         return parts;
     }
 
-    // Read RESP headers
+    // READ LINE
     public static String readLine(InputStream input)
-            throws IOException {
+        throws IOException {
 
         StringBuilder sb = new StringBuilder();
 
@@ -227,7 +316,11 @@ public class Main {
             int b = input.read();
 
             if (b == -1) {
-                if (sb.length() == 0) return null;
+
+                if (sb.length() == 0) {
+                    return null;
+                }
+
                 throw new EOFException();
             }
 
