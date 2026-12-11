@@ -1,33 +1,71 @@
-[![progress-banner](https://backend.codecrafters.io/progress/redis/60e26506-443c-4438-ace5-cce31872cea7)](https://app.codecrafters.io/users/mohithy309-lgtm?r=2qF)
+ # Redis from Scratch — Java
 
-This is a starting point for Java solutions to the
-["Build Your Own Redis" Challenge](https://codecrafters.io/challenges/redis).
+A Redis-compatible in-memory data store built from scratch using Java, TCP sockets, multithreading and the Redis Serialization Protocol (RESP).
 
-In this challenge, you'll build a toy Redis clone that's capable of handling
-basic commands like `PING`, `SET` and `GET`. Along the way we'll learn about
-event loops, the Redis protocol and more.
+## Project Status
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+Under active development.
 
-# Passing the first stage
+## Implemented Features
 
-The entry point for your Redis implementation is in `src/main/java/Main.java`.
-Study and uncomment the relevant code, then run the command below to execute the
-tests on our servers:
+- TCP server on port 6379
+- Concurrent client connections
+- Persistent TCP connections
+- RESP command parsing
+- Thread-safe in-memory storage
+- Key expiration with lazy cleanup
+- List data structures
+- Atomic list updates
+- Command validation and error handling
 
-```sh
-codecrafters submit
-```
+## Supported Commands
 
-That's all!
+| Command | Function |
+|---|---|
+| PING | Check server connectivity |
+| ECHO | Return a supplied message |
+| SET | Store a key-value pair |
+| GET | Retrieve a value |
+| SET PX | Store a value with expiration |
+| LPUSH | Insert elements at the beginning of a list |
+| RPUSH | Insert elements at the end of a list |
 
-# Stage 2 & beyond
+## Architecture
 
-Note: This section is for stages 2 and beyond.
+TCP Client → ServerSocket → Client Handler → RESP Parser → Command Execution → Storage Engine
 
-1. Ensure you have `mvn` installed locally
-1. Run `./your_program.sh` to run your Redis server, which is implemented in
-   `src/main/java/Main.java`.
-1. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+## Technologies
+
+- Java
+- TCP/IP
+- Java Sockets
+- Multithreading
+- ConcurrentHashMap
+- ArrayDeque
+- RESP
+- Maven
+- Git
+
+## Planned Features
+
+- Additional list operations
+- Transactions
+- Primary-replica replication
+- RDB persistence
+- Publish/Subscribe
+- Integration testing and benchmarking
+
+## Development Journal
+
+Detailed retrospective implementation notes are available in the [docs](docs/) directory.
+
+## Current Limitations
+
+- Thread-per-client architecture
+- Partial Redis command compatibility
+- Lazy expiration without background cleanup
+- Persistence and replication not yet implemented
+
+## Acknowledgements
+
+Developed as part of the CodeCrafters Build Your Own Redis challenge, with a focus on understanding backend engineering and systems programming.
