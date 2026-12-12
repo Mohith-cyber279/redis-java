@@ -241,7 +241,119 @@ public class Main {
                     output.write(response[0].getBytes(StandardCharsets.UTF_8));
                 }
 
-                // UNKNOWN COMMAND
+        else if (command.equalsIgnoreCase("LRANGE")) {
+
+    if (parts.size() != 4) {
+        output.write("-ERR wrong number of arguments\r\n".getBytes());
+        continue;
+    }
+
+    String key = parts.get(1);
+
+    long requestedStart;
+    long requestedEnd;
+
+    try {
+        requestedStart = Long.parseLong(parts.get(2));
+        requestedEnd = Long.parseLong(parts.get(3));
+    } catch (NumberFormatException e) {
+        output.write("-ERR value is not an integer or out of range\r\n".getBytes());
+        continue;
+    }
+
+    ArrayList<String> result = new ArrayList<>();
+    String[] error = new String[1];
+
+    store.compute(key, (k, entry) -> {
+
+        // Check existence
+        if (entry == null) {
+            return null;
+        }
+
+        // Check expiry
+        if (entry.expiryTime != -1 &&
+            System.currentTimeMillis() >= entry.expiryTime) {
+            return null;
+        }
+
+        // Check data type
+        if (!(entry.value instanceof ArrayDeque)) {
+            error[0] = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+            return entry;
+        }
+
+        ArrayDeque<String> list = (ArrayDeque<String>) entry.value;
+
+        int size = list.size();
+
+        long start = requestedStart;
+        long end = requestedEnd;
+
+        // Handle negative indices
+        if (start < 0) {
+            start = size + start;
+        }
+
+        if (end < 0) {
+            end = size + end;
+        }
+
+        // Adjust boundaries
+        if (start < 0) {
+            start = 0;
+        }
+
+        if (end >= size) {
+            end = size - 1;
+        }
+
+        // Check invalid range
+        if (start >= size || start > end) {
+            return entry;
+        }
+
+        // Collect requested elements
+        int index = 0;
+
+        for (String value : list) {
+
+            if (index > end) {
+                break;
+            }
+
+            if (index >= start) {
+                result.add(value);
+            }
+
+            index++;
+        }
+
+        return entry;
+    });
+
+    // Handle wrong data type
+    if (error[0] != null) {
+        output.write(error[0].getBytes(StandardCharsets.UTF_8));
+        continue;
+    }
+
+    // Construct RESP array
+    StringBuilder sb = new StringBuilder();
+
+    sb.append("*").append(result.size()).append("\r\n");
+
+    for (String value : result) {
+
+        int length = value.getBytes(StandardCharsets.UTF_8).length;
+
+        sb.append("$").append(length).append("\r\n");
+        sb.append(value).append("\r\n");
+    }
+
+    // Send response
+    output.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+}
                 else {
                     output.write("-ERR unknown command\r\n".getBytes());
                 }
