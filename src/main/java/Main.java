@@ -35,10 +35,7 @@ public class Main {
             while (true) {
                 Socket clientSocket = serverSocket.accept();
 
-                Thread t = new Thread(
-                    () -> handleClient(clientSocket)
-                );
-
+                Thread t = new Thread(() -> handleClient(clientSocket));
                 t.start();
             }
 
@@ -91,13 +88,9 @@ public class Main {
                     }
 
                     String message = parts.get(1);
+                    int length = message.getBytes(StandardCharsets.UTF_8).length;
 
-                    int length = message.getBytes(
-                        StandardCharsets.UTF_8
-                    ).length;
-
-                    String response =
-                        "$" + length + "\r\n" + message + "\r\n";
+                    String response = "$" + length + "\r\n" + message + "\r\n";
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
                 }
@@ -171,23 +164,21 @@ public class Main {
                     }
 
                     if (!(entry.value instanceof String)) {
-                        output.write("-WRONGTYPE Operation against a key holding the wrong kind of value\r\n".getBytes());
+                        output.write(
+                            "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n".getBytes()
+                        );
                         continue;
                     }
 
                     String value = (String) entry.value;
+                    int length = value.getBytes(StandardCharsets.UTF_8).length;
 
-                    int length = value.getBytes(
-                        StandardCharsets.UTF_8
-                    ).length;
-
-                    String response =
-                        "$" + length + "\r\n" + value + "\r\n";
+                    String response = "$" + length + "\r\n" + value + "\r\n";
 
                     output.write(response.getBytes(StandardCharsets.UTF_8));
                 }
 
-                // LPUSH AND RPUSH
+                // LPUSH and RPUSH
                 else if (command.equalsIgnoreCase("LPUSH") ||
                          command.equalsIgnoreCase("RPUSH")) {
 
@@ -209,9 +200,8 @@ public class Main {
                         }
 
                         if (!(entry.value instanceof ArrayDeque)) {
-
-                            response[0] = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
-
+                            response[0] =
+                                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
                             return entry;
                         }
 
@@ -222,12 +212,12 @@ public class Main {
 
                         while (i < parts.size()) {
 
-                            String x = parts.get(i);
+                            String value = parts.get(i);
 
                             if (command.equalsIgnoreCase("LPUSH")) {
-                                list.addFirst(x);
+                                list.addFirst(value);
                             } else {
-                                list.addLast(x);
+                                list.addLast(value);
                             }
 
                             i++;
@@ -241,119 +231,156 @@ public class Main {
                     output.write(response[0].getBytes(StandardCharsets.UTF_8));
                 }
 
-        else if (command.equalsIgnoreCase("LRANGE")) {
+                // LRANGE
+                else if (command.equalsIgnoreCase("LRANGE")) {
 
-    if (parts.size() != 4) {
-        output.write("-ERR wrong number of arguments\r\n".getBytes());
-        continue;
-    }
+                    if (parts.size() != 4) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
 
-    String key = parts.get(1);
+                    String key = parts.get(1);
 
-    long requestedStart;
-    long requestedEnd;
+                    long requestedStart;
+                    long requestedEnd;
 
-    try {
-        requestedStart = Long.parseLong(parts.get(2));
-        requestedEnd = Long.parseLong(parts.get(3));
-    } catch (NumberFormatException e) {
-        output.write("-ERR value is not an integer or out of range\r\n".getBytes());
-        continue;
-    }
+                    try {
+                        requestedStart = Long.parseLong(parts.get(2));
+                        requestedEnd = Long.parseLong(parts.get(3));
 
-    ArrayList<String> result = new ArrayList<>();
-    String[] error = new String[1];
+                    } catch (NumberFormatException e) {
+                        output.write(
+                            "-ERR value is not an integer or out of range\r\n".getBytes()
+                        );
+                        continue;
+                    }
 
-    store.compute(key, (k, entry) -> {
+                    ArrayList<String> result = new ArrayList<>();
+                    String[] error = new String[1];
 
-        // Check existence
-        if (entry == null) {
-            return null;
-        }
+                    store.compute(key, (k, entry) -> {
 
-        // Check expiry
-        if (entry.expiryTime != -1 &&
-            System.currentTimeMillis() >= entry.expiryTime) {
-            return null;
-        }
+                        if (entry == null) {
+                            return null;
+                        }
 
-        // Check data type
-        if (!(entry.value instanceof ArrayDeque)) {
-            error[0] = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
-            return entry;
-        }
+                        if (entry.expiryTime != -1 &&
+                            System.currentTimeMillis() >= entry.expiryTime) {
+                            return null;
+                        }
 
-        ArrayDeque<String> list = (ArrayDeque<String>) entry.value;
+                        if (!(entry.value instanceof ArrayDeque)) {
+                            error[0] =
+                                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+                            return entry;
+                        }
 
-        int size = list.size();
+                        ArrayDeque<String> list =
+                            (ArrayDeque<String>) entry.value;
 
-        long start = requestedStart;
-        long end = requestedEnd;
+                        int size = list.size();
 
-        // Handle negative indices
-        if (start < 0) {
-            start = size + start;
-        }
+                        long start = requestedStart;
+                        long end = requestedEnd;
 
-        if (end < 0) {
-            end = size + end;
-        }
+                        if (start < 0) {
+                            start = size + start;
+                        }
 
-        // Adjust boundaries
-        if (start < 0) {
-            start = 0;
-        }
+                        if (end < 0) {
+                            end = size + end;
+                        }
 
-        if (end >= size) {
-            end = size - 1;
-        }
+                        if (start < 0) {
+                            start = 0;
+                        }
 
-        // Check invalid range
-        if (start >= size || start > end) {
-            return entry;
-        }
+                        if (end >= size) {
+                            end = size - 1;
+                        }
 
-        // Collect requested elements
-        int index = 0;
+                        if (start >= size || start > end) {
+                            return entry;
+                        }
 
-        for (String value : list) {
+                        int index = 0;
 
-            if (index > end) {
-                break;
-            }
+                        for (String value : list) {
 
-            if (index >= start) {
-                result.add(value);
-            }
+                            if (index > end) {
+                                break;
+                            }
 
-            index++;
-        }
+                            if (index >= start) {
+                                result.add(value);
+                            }
 
-        return entry;
-    });
+                            index++;
+                        }
 
-    // Handle wrong data type
-    if (error[0] != null) {
-        output.write(error[0].getBytes(StandardCharsets.UTF_8));
-        continue;
-    }
+                        return entry;
+                    });
 
-    // Construct RESP array
-    StringBuilder sb = new StringBuilder();
+                    if (error[0] != null) {
+                        output.write(error[0].getBytes(StandardCharsets.UTF_8));
+                        continue;
+                    }
 
-    sb.append("*").append(result.size()).append("\r\n");
+                    StringBuilder sb = new StringBuilder();
 
-    for (String value : result) {
+                    sb.append("*").append(result.size()).append("\r\n");
 
-        int length = value.getBytes(StandardCharsets.UTF_8).length;
+                    for (String value : result) {
 
-        sb.append("$").append(length).append("\r\n");
-        sb.append(value).append("\r\n");
-    }
+                        int length =
+                            value.getBytes(StandardCharsets.UTF_8).length;
 
-    // Send response
-    output.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-}
+                        sb.append("$").append(length).append("\r\n");
+                        sb.append(value).append("\r\n");
+                    }
+
+                    output.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                }
+
+                // LLEN - Day 12
+                else if (command.equalsIgnoreCase("LLEN")) {
+
+                    if (parts.size() != 2) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+
+                    String key = parts.get(1);
+                    String[] response = new String[1];
+
+                    store.compute(key, (k, entry) -> {
+
+                        if (entry == null ||
+                            (entry.expiryTime != -1 &&
+                             System.currentTimeMillis() >= entry.expiryTime)) {
+
+                            response[0] = ":0\r\n";
+                            return null;
+                        }
+
+                        if (!(entry.value instanceof ArrayDeque)) {
+                            response[0] =
+                                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+                            return entry;
+                        }
+
+                        ArrayDeque<String> list =
+                            (ArrayDeque<String>) entry.value;
+
+                        response[0] = ":" + list.size() + "\r\n";
+
+                        return entry;
+                    });
+
+                    output.write(response[0].getBytes(StandardCharsets.UTF_8));
+                }
+
+                // Unknown command
                 else {
                     output.write("-ERR unknown command\r\n".getBytes());
                 }
@@ -365,15 +392,16 @@ public class Main {
         } finally {
             try {
                 clientSocket.close();
+
             } catch (IOException e) {
                 System.out.println("IOException: " + e.getMessage());
             }
         }
     }
 
-    // RESP PARSER
+    // RESP parser
     public static ArrayList<String> parseRESP(InputStream input)
-        throws IOException {
+            throws IOException {
 
         String header = readLine(input);
 
@@ -417,9 +445,9 @@ public class Main {
         return parts;
     }
 
-    // READ LINE
+    // Read RESP header lines
     public static String readLine(InputStream input)
-        throws IOException {
+            throws IOException {
 
         StringBuilder sb = new StringBuilder();
 
