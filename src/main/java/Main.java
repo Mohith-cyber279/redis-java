@@ -342,7 +342,7 @@ public class Main {
                     output.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
 
-                // LLEN - Day 12
+                // LLEN
                 else if (command.equalsIgnoreCase("LLEN")) {
 
                     if (parts.size() != 2) {
@@ -378,6 +378,118 @@ public class Main {
                     });
 
                     output.write(response[0].getBytes(StandardCharsets.UTF_8));
+                }
+
+                // LPOP - Day 12
+                else if (command.equalsIgnoreCase("LPOP")) {
+
+                    if (parts.size() != 2 && parts.size() != 3) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+
+                    String key = parts.get(1);
+
+                    boolean hasCount = parts.size() == 3;
+
+                    long count;
+
+                    try {
+                        count = hasCount
+                            ? Long.parseLong(parts.get(2))
+                            : 1;
+
+                        if (count < 0) {
+                            output.write("-ERR value is out of range, must be positive\r\n".getBytes());
+                            continue;
+                        }
+
+                    } catch (NumberFormatException e) {
+                        output.write("-ERR value is not an integer or out of range\r\n".getBytes());
+                        continue;
+                    }
+
+                    ArrayList<String> result = new ArrayList<>();
+                    String[] response = new String[1];
+
+                    store.compute(key, (k, entry) -> {
+
+                        // Missing or expired key
+                        if (entry == null ||
+                            (entry.expiryTime != -1 &&
+                             System.currentTimeMillis() >= entry.expiryTime)) {
+
+                            response[0] = hasCount
+                                ? "*-1\r\n"
+                                : "$-1\r\n";
+
+                            return null;
+                        }
+
+                        // Wrong data type
+                        if (!(entry.value instanceof ArrayDeque)) {
+                            response[0] =
+                                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+                            return entry;
+                        }
+
+                        ArrayDeque<String> list =
+                            (ArrayDeque<String>) entry.value;
+
+                        // Retrieve and remove elements
+                        while (result.size() < count && !list.isEmpty()) {
+                            result.add(list.pollFirst());
+                        }
+
+                        // Delete key when the list becomes empty
+                        if (list.isEmpty()) {
+                            return null;
+                        }
+
+                        return entry;
+                    });
+
+                    // Handle missing key or error
+                    if (response[0] != null) {
+                        output.write(response[0].getBytes(StandardCharsets.UTF_8));
+                        continue;
+                    }
+
+                    StringBuilder sb = new StringBuilder();
+
+                    if (hasCount) {
+
+                        // Array response
+                        sb.append("*").append(result.size()).append("\r\n");
+
+                        for (String value : result) {
+
+                            int length =
+                                value.getBytes(StandardCharsets.UTF_8).length;
+
+                            sb.append("$").append(length).append("\r\n");
+                            sb.append(value).append("\r\n");
+                        }
+
+                    } else {
+
+                        // Single bulk string response
+                        if (result.isEmpty()) {
+                            sb.append("$-1\r\n");
+
+                        } else {
+
+                            String value = result.get(0);
+
+                            int length =
+                                value.getBytes(StandardCharsets.UTF_8).length;
+
+                            sb.append("$").append(length).append("\r\n");
+                            sb.append(value).append("\r\n");
+                        }
+                    }
+
+                    output.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 }
 
                 // Unknown command
