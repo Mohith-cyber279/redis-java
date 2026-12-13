@@ -69,3 +69,8 @@ Detailed retrospective implementation notes are available in the [docs](docs/) d
 ## Acknowledgements
 
 Developed as part of the CodeCrafters Build Your Own Redis challenge, with a focus on understanding backend engineering and systems programming.
+
+### Additional supported list commands
+- LRANGE
+- LLEN
+- LPOP (with optional count)
