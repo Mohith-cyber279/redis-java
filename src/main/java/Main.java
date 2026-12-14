@@ -59,6 +59,9 @@ public class Main {
             InputStream input = clientSocket.getInputStream();
             OutputStream output = clientSocket.getOutputStream();
 
+            boolean inTransaction = false;
+            ArrayList<ArrayList<String>> transactionQueue = new ArrayList<>();
+
             while (true) {
 
                 ArrayList<String> parts = parseRESP(input);
@@ -72,6 +75,38 @@ public class Main {
                 }
 
                 String command = parts.get(0);
+
+                                // MULTI - Day 13
+                if (command.equalsIgnoreCase("MULTI")) {
+
+                    if (parts.size() != 1) {
+                        output.write("-ERR wrong number of arguments\r\n".getBytes());
+                        continue;
+                    }
+
+                    if (inTransaction) {
+                        output.write("-ERR MULTI calls can not be nested\r\n".getBytes());
+                    } else {
+                        inTransaction = true;
+                        output.write("+OK\r\n".getBytes());
+                    }
+
+                    continue;
+                }
+
+                // Pending transaction commands
+                if (command.equalsIgnoreCase("EXEC") ||
+                    command.equalsIgnoreCase("DISCARD")) {
+                    output.write("-ERR not implemented yet\r\n".getBytes());
+                    continue;
+                }
+
+                // Command queuing
+                if (inTransaction) {
+                    transactionQueue.add(parts);
+                    output.write("+QUEUED\r\n".getBytes(StandardCharsets.UTF_8));
+                    continue;
+                }
 
                 // PING
                 if (command.equalsIgnoreCase("PING")) {
