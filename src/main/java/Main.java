@@ -104,26 +104,9 @@ public class Main {
                         inTransaction = false;
                         transactionError = false;
                     }
-                } 
-                else if (command.equalsIgnoreCase("DISCARD")) {
-
-                if (parts.size() != 1) {
-                if (inTransaction) {
-                     transactionFailed = true;
-                }
-                response = "-ERR wrong number of arguments\r\n";
-
-                } else if (!inTransaction) {
-                response = "-ERR DISCARD without MULTI\r\n";
-
-                } else {
-                transactionQueue.clear();
-                inTransaction = false;
-                transactionFailed = false;
-                response = "+OK\r\n";
-               }
-}
-else if (inTransaction) {
+                } else if (command.equalsIgnoreCase("DISCARD")) {
+                    response = "-ERR not implemented yet\r\n";
+                } else if (inTransaction) {
                     String error = validateCommand(parts);
                     if (error != null) {
                         transactionError = true;
