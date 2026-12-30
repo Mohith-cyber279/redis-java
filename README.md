@@ -1,76 +1,117 @@
- # Redis from Scratch — Java
+# Redis-compatible server in Java
 
-A Redis-compatible in-memory data store built from scratch using Java, TCP sockets, multithreading and the Redis Serialization Protocol (RESP).
+A learning-focused Redis-style key-value server implemented using Java networking, collections, and standard-library file I/O. The project explores what happens inside an in-memory data store rather than using Redis as a black box.
 
-## Project Status
+## Implemented features
 
-Under active development.
-
-## Implemented Features
-
-- TCP server on port 6379
-- Concurrent client connections
-- Persistent TCP connections
-- RESP command parsing
-- Thread-safe in-memory storage
-- Key expiration with lazy cleanup
-- List data structures
-- Atomic list updates
-- Command validation and error handling
-
-## Supported Commands
-
-| Command | Function |
+| Area | Implementation |
 |---|---|
-| PING | Check server connectivity |
-| ECHO | Return a supplied message |
-| SET | Store a key-value pair |
-| GET | Retrieve a value |
-| SET PX | Store a value with expiration |
-| LPUSH | Insert elements at the beginning of a list |
-| RPUSH | Insert elements at the end of a list |
+| Networking | TCP server, persistent client connections, one thread per connection |
+| Protocol | Length-based RESP2 request parsing and response encoding |
+| Data store | In-memory map with string and list values, lazy key expiry |
+| Lists | LPUSH, RPUSH, LRANGE, LLEN, LPOP (including count) |
+| Transactions | MULTI, EXEC, DISCARD, queue-time validation and serialized execution |
+| Replication | Primary/replica handshake, full snapshot synchronization, propagation of successful writes |
+| Persistence | RDB snapshot reading and writing, manual SAVE, startup restoration |
+| Diagnostics | PING, ECHO, INFO replication, CONFIG GET dir/dbfilename, KEYS * |
 
-## Architecture
+### Architecture
 
-TCP Client → ServerSocket → Client Handler → RESP Parser → Command Execution → Storage Engine
+```mermaid
+flowchart TD
+    A[Client / RESP request] --> B[TCP server socket]
+    B --> C[Per-client handler thread]
+    C --> D[Length-based RESP parser]
+    D --> E[Transaction queue or command dispatcher]
+    E --> F[Shared execution lock]
+    F --> G[In-memory key-value store]
+    F --> H[RESP result]
+    H --> C
+    G --> I[RDB snapshot serializer]
+    I --> J[(RDB file)]
+    J --> K[RDB decoder on startup]
+    K --> G
+    F --> L[Replication stream]
+    I --> L
+    L --> M[Replica process / independent store]
+```
 
-## Technologies
+Each client has its own connection and transaction state. Shared command execution is serialized to protect mutable list values and prevent interleaving during EXEC. The underlying map is a ConcurrentHashMap, and lists are represented by ArrayDeque. An entry contains a value and an optional absolute expiry timestamp.
 
-- Java
-- TCP/IP
-- Java Sockets
-- Multithreading
-- ConcurrentHashMap
-- ArrayDeque
-- RESP
-- Maven
-- Git
+A key gets removed lazily when an applicable command encounters an expired entry. Snapshots omit expired entries, and the loader ignores entries that expired before restoration. Data can be saved explicitly using SAVE; the file is written via a temporary file and then moved into place.
 
-## Planned Features
+On replication, the primary sends a full RDB snapshot before streaming subsequent successful mutations over the existing TCP connection. A replicated transaction is grouped using MULTI and EXEC; PX expiry is converted into PXAT so the original absolute deadline is retained.
 
-- Additional list operations
-- Transactions
-- Primary-replica replication
-- RDB persistence
-- Publish/Subscribe
-- Integration testing and benchmarking
+## Requirements
 
-## Development Journal
+- Java 21 (JDK recommended)
+- Optional: Python 3 for local regression tests
+- Optional: `redis-cli` for manual interaction
 
-Detailed retrospective implementation notes are available in the [docs](docs/) directory.
+No external Java libraries are needed.
 
-## Current Limitations
+## Run locally
 
-- Thread-per-client architecture
-- Partial Redis command compatibility
-- Lazy expiration without background cleanup
-- Persistence and replication not yet implemented
+From the repository root:
 
-## Acknowledgements
+```powershell
+java src/main/java/Main.java --port 6379
+```
 
-Developed as part of the CodeCrafters Build Your Own Redis challenge, with a focus on understanding backend engineering and systems programming.
+In another terminal (if redis-cli is installed):
 
-### Additional supported list commands
-- LRANGE
-- LLEN
-- LPOP (with optional count)
+```text
+redis-cli -p 6379
+PING
+SET user Mohith
+GET user
+SET session active PX 10000
+RPUSH orders first second third
+LRANGE orders 0 -1
+MULTI
+SET status ready
+GET status
+EXEC
+SAVE
+```
+
+To choose the persistence location:
+
+```powershell
+java src/main/java/Main.java --port 6379 --dir ./data --dbfilename dump.rdb
+```
+
+After SAVE, restart with the same directory and filename to restore the snapshot.
+
+To run replication, start both processes in separate terminals with distinct persistence directories:
+
+```powershell
+java src/main/java/Main.java --port 6379 --dir ./primary-data
+java src/main/java/Main.java --port 6380 --dir ./replica-data --replicaof "localhost 6379"
+```
+
+Write to port 6379 and read the replicated value from port 6380 after synchronization. Replication is asynchronous; there may be a delay before the replica sees a write.
+
+## Local regression tests
+
+```powershell
+python test_redis.py
+```
+
+The test runner uses only Python's standard library, starts isolated temporary Java server processes on free local ports, and cleans them up afterward. It checks networking and protocol framing, malformed request isolation, expiry, lists and type errors, transactions, concurrent writers, RDB length boundaries, restart recovery, and replication. It does not require a redis-cli installation or a CodeCrafters subscription.
+
+## Scope and known limitations
+
+This is an educational subset, not a production Redis replacement or an implementation of the entire Redis protocol.
+
+- Supports RESP2 arrays of UTF-8 bulk strings. Arbitrary binary-safe strings and other request formats are not supported.
+- Implements selected Redis commands only. WATCH/UNWATCH (optimistic locking), blocking list operations, streams, Pub/Sub, WAIT, AOF and other data structures are outside this version's scope.
+- RDB supports database 0, strings, plain lists, selected integer string encodings, and 6/14/32-bit length encodings. Other encodings (including LZF and modern compressed list encodings) are not supported. Written snapshots use a disabled (zero) checksum; the loader does not verify checksums.
+- Persistence is manual snapshot saving, not automatic or continuous durability. Writes after the last successful SAVE may be lost on restart.
+- Replication implements full synchronization and write propagation; it does not implement partial resynchronization, automatic reconnection or failover, or replica acknowledgment tracking. Reported replication metadata is simplified.
+- A shared lock serializes execution; synchronous snapshot generation and slow replica writes can delay other clients. The thread-per-connection model is unbounded.
+- No authentication, TLS, access control, or production resource management. Run only in a trusted local environment; do not expose the listening port publicly.
+
+## Development
+
+Built incrementally as a Java systems-programming learning project using CodeCrafters stages and additional local regression tests.
