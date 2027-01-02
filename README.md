@@ -42,9 +42,29 @@ A key gets removed lazily when an applicable command encounters an expired entry
 
 On replication, the primary sends a full RDB snapshot before streaming subsequent successful mutations over the existing TCP connection. A replicated transaction is grouped using MULTI and EXEC; PX expiry is converted into PXAT so the original absolute deadline is retained.
 
+## Source layout
+
+The server was initially implemented incrementally in one file and then refactored into focused Java classes. Command behavior and supported features are intentionally unchanged.
+
+| File | Responsibility |
+|---|---|
+| Main.java | CLI options, startup, server socket, thread per connection |
+| ServerState.java | Shared settings and the single execution lock |
+| ClientHandler.java | Connected socket, RESP read loop, response writes |
+| RespCodec.java | RESP request framing, parsing and handshake reply checks |
+| CommandExecutor.java | Validation, dispatch, diagnostics and read-only replica policy |
+| DataStore.java | Key/value map, expiry, strings and deque operations |
+| Entry.java | Value and expiration timestamp |
+| TransactionManager.java | One transaction queue per client, EXEC and DISCARD |
+| ReplicationManager.java | Primary/replica synchronization and write propagation |
+| RdbCodec.java | Binary snapshot serialization and decoding |
+| PersistenceManager.java | On-disk snapshot replacement and loading |
+
+See [the source migration map](docs/SOURCE_MAP.md) for the relationship to the original monolithic implementation. Shared state remains process-wide; the refactor intentionally does not change the concurrency model.
+
 ## Requirements
 
-- Java 21 (JDK recommended)
+- Java 21 JDK (compiler required)
 - Optional: Python 3 for local regression tests
 - Optional: `redis-cli` for manual interaction
 
@@ -52,11 +72,13 @@ No external Java libraries are needed.
 
 ## Run locally
 
-From the repository root:
+From the repository root (Windows PowerShell):
 
 ```powershell
-java src/main/java/Main.java --port 6379
+./run.ps1 --port 6379
 ```
+
+On Linux/macOS, use `./your_program.sh --port 6379` instead. Both launchers compile all Java files before starting. On Windows, if script execution is blocked, use `powershell -ExecutionPolicy Bypass -File .\run.ps1 --port 6379` (only affects that process), or compile directly with `javac -d build/classes src/main/java/*.java` and run `java -cp build/classes Main --port 6379`.
 
 In another terminal (if redis-cli is installed):
 
@@ -78,7 +100,7 @@ SAVE
 To choose the persistence location:
 
 ```powershell
-java src/main/java/Main.java --port 6379 --dir ./data --dbfilename dump.rdb
+./run.ps1 --port 6379 --dir ./data --dbfilename dump.rdb
 ```
 
 After SAVE, restart with the same directory and filename to restore the snapshot.
@@ -86,8 +108,8 @@ After SAVE, restart with the same directory and filename to restore the snapshot
 To run replication, start both processes in separate terminals with distinct persistence directories:
 
 ```powershell
-java src/main/java/Main.java --port 6379 --dir ./primary-data
-java src/main/java/Main.java --port 6380 --dir ./replica-data --replicaof "localhost 6379"
+./run.ps1 --port 6379 --dir ./primary-data
+./run.ps1 --port 6380 --dir ./replica-data --replicaof "localhost 6379"
 ```
 
 Write to port 6379 and read the replicated value from port 6380 after synchronization. Replication is asynchronous; there may be a delay before the replica sees a write.
@@ -95,10 +117,10 @@ Write to port 6379 and read the replicated value from port 6380 after synchroniz
 ## Local regression tests
 
 ```powershell
-python test_redis.py
+python tests/run_tests.py
 ```
 
-The test runner uses only Python's standard library, starts isolated temporary Java server processes on free local ports, and cleans them up afterward. It checks networking and protocol framing, malformed request isolation, expiry, lists and type errors, transactions, concurrent writers, RDB length boundaries, restart recovery, and replication. It does not require a redis-cli installation or a CodeCrafters subscription.
+The test runner first compiles every Java class and runs four direct Java unit-test groups (RESP, binary RDB lengths, data-store snapshot round-trip, and transaction isolation). It then uses only Python's standard library to start isolated temporary Java server processes on free local ports, and cleans them up afterward. The ten network regression groups check networking and protocol framing, malformed request isolation, expiry, lists and type errors, transactions, concurrent writers, RDB length boundaries, restart recovery, and replication. It does not require a redis-cli installation or a CodeCrafters subscription.
 
 ## Scope and known limitations
 
@@ -114,4 +136,4 @@ This is an educational subset, not a production Redis replacement or an implemen
 
 ## Development
 
-Built incrementally as a Java systems-programming learning project using CodeCrafters stages and additional local regression tests.
+Built incrementally as a Java systems-programming learning project using CodeCrafters stages and additional local regression tests. The modular revision passed all four direct Java groups and all ten original local regression groups on Java 21. The official CodeCrafters tests have not been rerun for this refactored revision.
